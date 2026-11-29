@@ -42,7 +42,6 @@ from adpb.agents.tester import Tester
 from adpb.agents.validator import Validator
 from adpb.approval import issue_token
 from adpb.contracts import (
-    CheckResult,
     DataRequest,
     ExecutionResult,
     PipelinePlan,
@@ -590,7 +589,3 @@ def restore_failed_run(state: dict, plan: PipelinePlan) -> dict:
     state.update(status=RunStatus.RUNNING.value, error=None, needs_replan=False,
                  failed_stage=None)
     return state
-
-
-def check_results(state: dict) -> list[CheckResult]:
-    return [CheckResult.model_validate(c) for c in state.get("quality", [])]
