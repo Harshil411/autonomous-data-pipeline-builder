@@ -349,7 +349,7 @@ def hero(v: RunView) -> dict[str, str]:
         by = (v.approval or {}).get("by") or "you"
         return {"tone": "done", "pill": f"Approved by {by}",
                 "headline": f"{v.load['rows']:,} rows are in {v.load['table']}",
-                "sub": "Every step was recorded, so this run can be replayed, or rebuilt "
+                "sub": "Every step was recorded. In Past runs it can be replayed, or rebuilt "
                        "with no model to prove it is reproducible."}
     if v.status == "awaiting_approval" and v.approval_request:
         failed = len(v.approval_request.get("failed_checks") or [])
@@ -367,7 +367,7 @@ def hero(v: RunView) -> dict[str, str]:
         by = (v.approval or {}).get("by") or "you"
         return {"tone": "stopped", "pill": f"Rejected by {by}",
                 "headline": f"Rejected. Nothing was written to {table}.",
-                "sub": "The staged rows were discarded and the database is unchanged."}
+                "sub": "The staged rows were not loaded and the database is unchanged."}
     if v.status == "budget_exceeded":
         return {"tone": "stopped", "pill": "Stopped at the budget",
                 "headline": "Stopped at the spending limit. Nothing was written.",
@@ -433,6 +433,23 @@ _CHECK_WORDS = {
     "row_count": "{d} has an unexpected number of rows",
     "foreign_key": "{c} in {d} points to a row that does not exist",
 }
+
+
+def failed_check_details(v: RunView) -> list[dict]:
+    """What a person needs to judge each check that is still failing at the gate: the plain
+    sentence, how many rows fail, why the rule exists, what was measured and a few of the
+    failing rows. Taken from the latest quality round, the one the staged data went through."""
+    rnd = v.quality[-1] if v.quality else {}
+    results = {c["rule_id"]: c for c in rnd.get("checks", [])}
+    reasons = {f"{r['dataset']}.{r.get('column') or '+'.join(r.get('columns') or []) or '*'}."
+               f"{r['kind']}": r.get("reason") or "" for r in rnd.get("rules", [])}
+    out = []
+    for rule_id in (v.approval_request or {}).get("failed_checks") or []:
+        c = results.get(rule_id, {})
+        out.append({"rule_id": rule_id, "plain": plain_check(rule_id),
+                    "rows": c.get("failing_rows"), "why": reasons.get(rule_id, ""),
+                    "observed": c.get("observed") or "", "sample": c.get("sample") or []})
+    return out
 
 
 def plain_check(rule_id: str) -> str:

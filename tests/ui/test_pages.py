@@ -179,3 +179,39 @@ def test_describe_screen_carries_the_bullet_onto_a_new_line(home):
     # a JavaScript string is a syntax error and the whole script silently does nothing
     assert r'"\n" + BULLET' in body and 'var BULLET = "' + chr(0x2022) + ' "' in body
     assert not any(line.count('"') % 2 for line in body.splitlines() if "//" not in line)
+
+
+def test_the_rows_set_aside_can_be_read_with_their_reasons(home, tmp_path):
+    """The gate says "N rows set aside, each with a reason"; the rows and reasons must be
+    one click away, and there must be exactly as many as the headline counts: rows a stage
+    rejected and lines that could not even be read from the file."""
+    from app.components import set_aside_rows
+
+    (tmp_path / "customers.csv").write_text(CUSTOMERS_CSV)
+    (tmp_path / "orders.csv").write_text(ORDERS_CSV + "107,1,$4.00,EXTRA,FIELDS\n")
+    paused_run = RunHandle.create(request(), [tmp_path / "customers.csv", tmp_path / "orders.csv"],
+                                  home=home, model=ScriptedModel(happy_script()))
+    assert paused_run.run()["status"] == "awaiting_approval"
+    rows = set_aside_rows(paused_run.ws.root)
+    assert len(rows) == paused_run.state()["staging"]["quarantine_rows"] > 0
+    assert all(r["reason"] and r["set aside by"] for r in rows)
+    assert "reading orders" in {r["set aside by"] for r in rows}   # the malformed line
+    assert list(rows[0])[:2] == ["reason", "set aside by"]   # why comes before the raw values
+
+    at = AppTest.from_file(str(PAGES / "build.py"), default_timeout=30)
+    at.session_state["run_id"] = paused_run.ws.run_id
+    at.run()
+    assert not at.exception
+    next(b for b in at.button if b.label == f"See the {len(rows)} rows set aside and why"
+         ).click().run()
+    assert not at.exception
+    shown = [d.value for d in at.dataframe if "reason" in d.value.columns]
+    assert shown and len(shown[0]) == len(rows)
+
+
+def test_a_run_with_nothing_set_aside_does_not_offer_an_empty_list(tmp_path):
+    from app.components import set_aside_rows
+
+    assert set_aside_rows(tmp_path) == []          # no run state at all
+    (tmp_path / "state.json").write_text('{"datasets": {"a": {"quarantine": null}}}')
+    assert set_aside_rows(tmp_path) == []

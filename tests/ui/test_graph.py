@@ -307,3 +307,57 @@ def test_hero_of_a_failed_run_gives_the_reason_in_plain_words():
                   [("clean_orders", "failed", {"attempt": 3, "error": "TestFailure"})], stuck))
     assert h["sub"] == ("clean_orders still failed its tests after 3 tries. The technical "
                         "reason is under Details.")
+
+
+# -- what the screen promises, a person must be able to check ----------------------------------
+
+
+def test_a_failed_check_comes_with_its_count_its_reason_and_example_rows(recorded):
+    """"Read the failed check before you decide" needs something to read: how many rows
+    fail, why the rule exists, what was measured and a few of the failing rows."""
+    from app.viewmodel import failed_check_details
+
+    events = _cut_after(recorded, lambda e: e["kind"] == "approval_requested")
+    rid = "customer_orders.amount.range"
+    events[-1] = {**events[-1], "failed_checks": [rid]}
+    events.insert(-1, {**events[-1], "kind": "quality_result", "round": 9, "total": 1,
+                       "failed": 1, "blocking": 1,
+                       "checks": [{"rule_id": rid, "dataset": "customer_orders",
+                                   "passed": False, "failing_rows": 2,
+                                   "observed": "2 value(s) outside [0.0, None]",
+                                   "sample": [{"order_id": 106, "amount": -2.0}]}],
+                       "rules": [{"kind": "range", "dataset": "customer_orders",
+                                  "column": "amount", "columns": [], "origin": "request",
+                                  "reason": "order amounts are never negative"}]})
+    (d,) = failed_check_details(build_view(events))
+    assert d["plain"] == "amount in customer_orders is outside the allowed range"
+    assert d["rows"] == 2 and d["why"] == "order amounts are never negative"
+    assert d["observed"].startswith("2 value(s)") and d["sample"][0]["order_id"] == 106
+
+
+def test_a_failed_check_without_a_recorded_result_still_has_its_plain_sentence(recorded):
+    from app.viewmodel import failed_check_details
+
+    events = _cut_after(recorded, lambda e: e["kind"] == "approval_requested")
+    events[-1] = {**events[-1], "failed_checks": ["clean_orders.customer_id.foreign_key"]}
+    (d,) = failed_check_details(build_view(events))
+    assert "points to a row that does not exist" in d["plain"]
+    assert d["rows"] is None and d["sample"] == []
+
+
+def test_a_rejection_does_not_claim_the_staged_rows_were_deleted(recorded):
+    """Rejecting leaves the staged copy where it is until the next run replaces it; the
+    screen may only say what is true: nothing was loaded."""
+    events = _cut_after(recorded, lambda e: e["kind"] == "approval_requested")
+    events.append({**events[-1], "kind": "approval_decision", "approved": False,
+                   "by": "Booth visitor", "note": ""})
+    events.append({**events[-1], "kind": "run_finished", "status": "rejected"})
+    v = build_view(events)
+    assert v.status == "rejected"
+    assert "discard" not in hero(v)["sub"].lower()
+    assert "discard" not in render_graph(v).lower()
+    assert "unchanged" in hero(v)["sub"]
+
+
+def test_the_finished_headline_says_where_replay_and_rebuild_are(recorded):
+    assert "Past runs" in hero(build_view(recorded))["sub"]

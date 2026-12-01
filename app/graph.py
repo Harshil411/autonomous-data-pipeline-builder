@@ -115,7 +115,7 @@ def _agent_words(v: RunView, agent: str, state: str) -> str:
 
 def _orchestrator_words(v: RunView) -> str:
     if v.status == "rejected":
-        return "discarded the staged rows after the rejection. The database is unchanged."
+        return "did not load the staged rows after the rejection. The database is unchanged."
     if v.status in STOPPED:
         return "stopped the run. Nothing was loaded. Every step is recorded and can be replayed."
     if v.finished:

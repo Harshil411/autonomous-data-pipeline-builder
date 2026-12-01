@@ -22,9 +22,17 @@ from pathlib import Path
 import pandas as pd
 import streamlit as st
 
+from adpb.contracts import RAW_PREFIX
 from app.graph import render_graph
 from app.theme import THEMES, active_mode, css
-from app.viewmodel import RunView, agent_label, hero, journey_step, plain_check, proofs
+from app.viewmodel import (
+    RunView,
+    agent_label,
+    failed_check_details,
+    hero,
+    journey_step,
+    proofs,
+)
 
 STATUS_WORDS = {"running": "Working", "awaiting_approval": "Waiting for your approval",
                 "succeeded": "Loaded", "failed": "Failed", "rejected": "Rejected",
@@ -229,10 +237,79 @@ def activity_rows(v: RunView, limit: int) -> None:
     html("".join(rows))
 
 
+# -- rows set aside ---------------------------------------------------------------------------
+
+
+def set_aside_rows(run_root: Path, limit: int = 500) -> list[dict]:
+    """The rows this run set aside instead of loading, each with its reason and the step
+    that set it aside. Read from the run's own files: the same ones the Orchestrator counts
+    for the approval request, so this list and the number beside it always agree."""
+    try:
+        state = json.loads((run_root / "state.json").read_text())
+    except (OSError, ValueError):
+        return []
+    datasets = state.get("datasets") or {}
+    plan = state.get("plan") or {}
+    wanted = ([f"{RAW_PREFIX}{s.get('name')}" for s in plan.get("sources", [])]
+              + [s.get("id") for s in plan.get("stages", [])]) or list(datasets)
+    rows: list[dict] = []
+    for name in wanted:
+        rel = (datasets.get(name) or {}).get("quarantine")
+        if not rel or not (run_root / rel).exists():
+            continue
+        frame = pd.read_parquet(run_root / rel).astype("string")
+        for rec in frame.to_dict("records"):
+            step = rec.pop("_stage", None) or name
+            if isinstance(step, str) and step.startswith("ingest:"):
+                step = f"reading {step.split(':', 1)[1]}"
+            row = {"reason": rec.pop("_reason", None) or "no reason recorded",
+                   "set aside by": step}
+            row.update({k: ("" if pd.isna(val) else val) for k, val in rec.items()})
+            rows.append(row)
+    return rows[:limit]
+
+
+def set_aside_table(rows: list[dict]) -> None:
+    # columns a row does not have (a malformed line has only its raw text) stay blank;
+    # the raw text of an unreadable line goes last, it is the widest and the rarest
+    frame = pd.DataFrame(rows).fillna("")
+    if "raw_line" in frame:
+        frame = frame[[c for c in frame if c != "raw_line"] + ["raw_line"]]
+    st.dataframe(frame, hide_index=True, width="stretch")
+    st.caption("These rows are kept apart and never loaded. Code set each one aside, not a "
+               "model, and recorded the reason with it.")
+
+
+@st.dialog("Rows set aside", width="large")
+def set_aside_dialog(rows: list[dict]) -> None:
+    set_aside_table(rows)
+
+
+def _failed_sentence(d: dict) -> str:
+    n = d["rows"]
+    where = f", in {n:,} row{'s' if n != 1 else ''}" if n else ""
+    why = f" The rule: {d['why'].rstrip('.')}." if d["why"] else ""
+    return f"{d['plain']}{where}.{why}"
+
+
+@st.dialog("The check that failed", width="large")
+def failed_check_dialog(found: list[dict]) -> None:
+    for d in found:
+        st.markdown(f"**{_failed_sentence(d)}**")
+        if d["observed"]:
+            st.caption(f"Measured by code: {d['observed']}")
+        if d["sample"]:
+            shown, total = len(d["sample"]), d["rows"] or len(d["sample"])
+            st.dataframe(pd.DataFrame(d["sample"]), hide_index=True, width="stretch")
+            st.caption(f"{shown} of the {total:,} failing rows. They are part of the staged "
+                       f"rows and will be loaded if you approve.")
+
+
 # -- the human gate --------------------------------------------------------------------------
 
 
-def approval_gate(v: RunView, live: bool, on_decide=None, replay_note: str = "") -> None:
+def approval_gate(v: RunView, live: bool, on_decide=None, replay_note: str = "",
+                  run_root: Path | None = None) -> None:
     """Shown only while a run waits for a person. Left: the evidence and the two buttons.
     Right: the first rows of what would be loaded. The decision is passed to `on_decide`;
     nothing here writes to the database."""
@@ -254,12 +331,22 @@ def approval_gate(v: RunView, live: bool, on_decide=None, replay_note: str = "")
     with st.container(key="gate"):
         left, right = st.columns([1, 1.25], gap="large", vertical_alignment="center")
         with left:
+            aside = set_aside_rows(run_root) if run_root else []
+            n = p["set_aside"]
+            aside_line = (f'<li class="warn">{warn}{n:,} row{"s" if n != 1 else ""} set aside, '
+                          f'each with a reason</li>' if n else
+                          f'<li>{good}No rows had to be set aside</li>')
             html(f'<ul class="proofs"><li>{good}{p["tests_passed"]} of {p["tests_total"]} tests '
-                 f'passed in the sandbox</li>{checks}'
-                 f'<li class="warn">{warn}{p["set_aside"]:,} rows set aside, each with a reason'
-                 f'</li></ul>')
-            if failed:  # in plain words; the exact rule is under Details, Checks
-                st.warning("Still failing: " + "; ".join(plain_check(f) for f in failed) + ".")
+                 f'passed in the sandbox</li>{checks}{aside_line}</ul>')
+            if aside and st.button(f"See the {len(aside):,} row{'s' if len(aside) != 1 else ''} "
+                                   f"set aside and why", key=f"aside-{v.run_id}"):
+                set_aside_dialog(aside)   # a wide window: the rows need the room
+            if failed:  # in plain words, with the count and the reason; rows one click away
+                found = failed_check_details(v)
+                st.warning("Still failing: " + " ".join(_failed_sentence(d) for d in found))
+                if any(d["sample"] or d["observed"] for d in found) and st.button(
+                        "See what failed", key=f"failed-{v.run_id}"):
+                    failed_check_dialog(found)
             if not live or on_decide is None:
                 st.caption(replay_note or "Open this run in Past runs to decide.")
             else:
@@ -276,7 +363,8 @@ def approval_gate(v: RunView, live: bool, on_decide=None, replay_note: str = "")
                                                     type="primary", width="stretch")
                     reject = c2.form_submit_button("Reject", width="stretch")
                 html(f'<p class="fine">{replace} Your approval is tied to these exact rows. '
-                     f'No agent can load data on its own.</p>')
+                     f'No agent can load data on its own. Every test and check is listed '
+                     f'under Details, below.</p>')
                 if approve or reject:
                     st.session_state["approver"] = who
                     on_decide(bool(approve), who or "booth visitor", note)
@@ -468,6 +556,10 @@ def details(v: RunView, run_root: Path) -> None:
             stage_focus(v)
             html('<div class="panel-title spaced">Quality checks on the result</div>')
             quality_panel(v)
+            aside = set_aside_rows(run_root)
+            if aside:
+                html('<div class="panel-title spaced">Rows set aside</div>')
+                set_aside_table(aside)
         with cost:
             cost_panel(v)
             html('<div class="panel-title spaced">Limits for this run</div>')
@@ -489,7 +581,7 @@ def run_dashboard(v: RunView, run_root: Path, live: bool, on_decide=None,
                         width="stretch"):
             on_new_request()
     run_hero(v, live)
-    approval_gate(v, live, on_decide, replay_note)
+    approval_gate(v, live, on_decide, replay_note, run_root)
     graph(v)
     result_preview(v)
     details(v, run_root)
