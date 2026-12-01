@@ -223,3 +223,11 @@ class TestRoles:
                             final_dataset="clean_orders", target_table="orders")
         kinds = {r.kind for r in schema_rules(plan)}
         assert kinds == {RuleKind.ROW_COUNT, RuleKind.DTYPE, RuleKind.NOT_NULL, RuleKind.UNIQUE}
+
+
+def test_the_coder_is_told_to_keep_rejected_rows_as_they_arrived():
+    """A row set aside for a "bad amount" must still show the bad amount, or the person
+    reading the reasons cannot see what was wrong."""
+    from adpb.agents.prompts import CODER
+
+    assert "as they arrived" in CODER and "rejected_df" in CODER

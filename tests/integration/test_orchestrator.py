@@ -255,6 +255,16 @@ def test_rejected_approval_leaves_production_untouched(env):
     assert state["status"] == "rejected"
     assert "customer_orders" not in tables(h)
     assert events(h, "approval_decision")[-1]["note"] == "numbers look off"
+    # the staged copy is removed too, and the log says so
+    assert "staging__customer_orders" not in tables(h)
+    assert events(h, "staging_discarded")[-1]["table"] == "customer_orders"
+
+
+def test_only_the_orchestrator_may_discard_a_staging_table():
+    from adpb.tools.registry import ROLE_TOOLS
+
+    assert [r for r, tools in ROLE_TOOLS.items() if "warehouse.discard_staging" in tools] == [
+        "orchestrator"]
 
 
 def test_resume_reruns_only_the_failed_stage_and_its_dependants(env):

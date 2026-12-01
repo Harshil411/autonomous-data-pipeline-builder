@@ -15,7 +15,9 @@ Layout of a run (one headline, one picture, detail only on request):
 
 from __future__ import annotations
 
+import io
 import json
+import zipfile
 from html import escape
 from pathlib import Path
 
@@ -237,6 +239,34 @@ def activity_rows(v: RunView, limit: int) -> None:
     html("".join(rows))
 
 
+# -- taking the result away -------------------------------------------------------------------
+
+
+def result_csv(run_root: Path) -> bytes | None:
+    """Every row of the run's final dataset as CSV: the rows that were staged, and loaded
+    if the run was approved. None when the run has not produced them."""
+    try:
+        state = json.loads((run_root / "state.json").read_text())
+        rel = state["datasets"][state["plan"]["final_dataset"]]["path"]
+        return pd.read_parquet(run_root / rel).to_csv(index=False).encode()
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def pipeline_zip(run_root: Path) -> bytes | None:
+    """The pipeline this run built (plan, stage code, tests, manifest) as one zip."""
+    folder = run_root / "pipeline"
+    files = [f for f in sorted(folder.rglob("*"))
+             if f.is_file() and ".git" not in f.relative_to(folder).parts]
+    if not files:
+        return None
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as z:
+        for f in files:
+            z.write(f, f.relative_to(folder).as_posix())
+    return buffer.getvalue()
+
+
 # -- rows set aside ---------------------------------------------------------------------------
 
 
@@ -374,6 +404,11 @@ def approval_gate(v: RunView, live: bool, on_decide=None, replay_note: str = "",
                  f'{req["rows"]:,} rows, staged and not loaded</span></div>')
             if preview:
                 st.dataframe(pd.DataFrame(preview), hide_index=True, width="stretch")
+            rows_csv = result_csv(run_root) if run_root else None
+            if rows_csv:
+                st.download_button(f"Download all {req['rows']:,} staged rows (CSV)", rows_csv,
+                                   file_name=f"{req['table']}-staged.csv", mime="text/csv",
+                                   key=f"staged-csv-{v.run_id}")
 
 
 # -- one stage, in focus ----------------------------------------------------------------------
@@ -526,7 +561,7 @@ def report_panel(run_root: Path) -> None:
 # -- the whole run ----------------------------------------------------------------------------
 
 
-def result_preview(v: RunView) -> None:
+def result_preview(v: RunView, run_root: Path | None = None) -> None:
     """Once the rows are loaded: show the first of them. The run should end on the result,
     not only on a sentence about it. (These are the rows the person saw and approved.)"""
     req = v.approval_request or {}
@@ -536,6 +571,18 @@ def result_preview(v: RunView) -> None:
     html(f'<div class="peek"><b>{escape(v.load["table"])}</b><span>first {len(preview)} of '
          f'{v.load["rows"]:,} rows, now in the database</span></div>')
     st.dataframe(pd.DataFrame(preview), hide_index=True, width="stretch")
+    if run_root is None:
+        return
+    table, pipeline = result_csv(run_root), pipeline_zip(run_root)
+    c1, c2, _ = st.columns([1.2, 1.3, 3])
+    if table:
+        c1.download_button("Download the table (CSV)", table, mime="text/csv",
+                           file_name=f"{v.load['table']}.csv", key=f"table-csv-{v.run_id}")
+    if pipeline:
+        c2.download_button("Download the pipeline (zip)", pipeline, mime="application/zip",
+                           file_name=f"pipeline-{v.run_id}.zip", key=f"pipeline-{v.run_id}",
+                           help="The plan, the code for each stage, its tests and a "
+                                "manifest: what this run built.")
 
 
 def details(v: RunView, run_root: Path) -> None:
@@ -583,7 +630,7 @@ def run_dashboard(v: RunView, run_root: Path, live: bool, on_decide=None,
     run_hero(v, live)
     approval_gate(v, live, on_decide, replay_note, run_root)
     graph(v)
-    result_preview(v)
+    result_preview(v, run_root)
     details(v, run_root)
 
 

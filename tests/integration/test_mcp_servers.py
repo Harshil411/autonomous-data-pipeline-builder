@@ -134,6 +134,21 @@ class TestWarehouse:
                                             "approval_token": token})
         assert is_error
 
+    def test_a_rejected_staging_is_removed_but_only_the_one_that_was_rejected(self, warehouse):
+        srv, db, out, ws = warehouse
+        staged, _ = call(srv, "stage_table", {"dataset_path": str(out), "table": "orders"})
+        # a fingerprint of other data (a newer run staged the same table) removes nothing
+        res, _ = call(srv, "discard_staging", {"table": "orders", "fingerprint": "other"})
+        assert res["discarded"] is False
+        assert "staging__orders" in call(srv, "describe")[0]["tables"]
+        res, _ = call(srv, "discard_staging", {"table": "orders",
+                                               "fingerprint": staged["fingerprint"]})
+        assert res["discarded"] is True
+        assert "staging__orders" not in call(srv, "describe")[0]["tables"]
+        _, is_error = call(srv, "promote", {"table": "orders", "run_id": ws.run_id,
+                                            "approval_token": "any"})
+        assert is_error   # nothing is staged any more, so nothing can be loaded
+
     def test_quarantine_rows_get_their_own_table(self, warehouse):
         srv, db, out, ws = warehouse
         q = ws.root / "data" / "q.parquet"

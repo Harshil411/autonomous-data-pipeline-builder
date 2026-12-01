@@ -449,6 +449,17 @@ class Orchestrator:
                     "note": str(decision.get("note") or "")[:500]}
         self.events.emit("approval_decision", **approval)
         if not approval["approved"]:
+            # A rejected result should not sit in the database waiting. Failing to remove it
+            # must not turn a rejection into an error: nothing was loaded either way.
+            try:
+                gone = self._call("warehouse", "discard_staging",
+                                  {"table": staging["table"],
+                                   "fingerprint": staging["fingerprint"]})
+                if gone.get("discarded"):
+                    self.events.emit("staging_discarded", table=staging["table"])
+            except Exception as exc:  # noqa: BLE001
+                self.events.emit("staging_discard_failed", table=staging["table"],
+                                 error=str(exc)[:300])
             return {"status": RunStatus.REJECTED.value, "approval": approval}
         token = issue_token(self._secret, self.ws.run_id, staging["table"],
                             staging["fingerprint"])

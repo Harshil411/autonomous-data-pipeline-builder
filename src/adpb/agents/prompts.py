@@ -48,7 +48,9 @@ Python stages must define:
 `inputs` is keyed by dataset name (e.g. inputs["raw.orders"], inputs["clean_orders"]).
 Raw source columns are text (str or None). Upstream stage outputs are already typed.
 You may return (output_df, rejected_df) where rejected_df holds rows you deliberately
-rejected plus a `_reason` column.
+rejected plus a `_reason` column. Take rejected_df from the INPUT rows as they arrived
+(the original, unparsed values), never from your converted columns: a person reads these
+rows to see what was wrong, and a value you coerced to null hides it.
 
 SQL stages are ONE DuckDB SELECT statement; dataset `raw.orders` is the table `raw_orders`.
 

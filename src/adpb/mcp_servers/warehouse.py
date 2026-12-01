@@ -102,6 +102,20 @@ def build_warehouse_server(url: str, approval_secret: str, allowed_root: Path) -
         return {"table": f"quarantine__{table}", "rows": len(df)}
 
     @server.tool()
+    def discard_staging(table: str, fingerprint: str) -> dict:
+        """Remove staging__<table> after a human rejected it. Only the staging that carries
+        this fingerprint is removed, so a newer run's staged rows are never touched."""
+        table = _check_table(table)
+        with closing(connect()) as con, con:
+            staged = con.execute("SELECT fingerprint FROM _adpb_staging WHERE tbl=?",
+                                 (table,)).fetchone()
+            if not staged or staged[0] != fingerprint:
+                return {"table": table, "discarded": False}
+            con.execute(f'DROP TABLE IF EXISTS "staging__{table}"')
+            con.execute("DELETE FROM _adpb_staging WHERE tbl=?", (table,))
+        return {"table": table, "discarded": True}
+
+    @server.tool()
     def promote(table: str, run_id: str, approval_token: str, mode: str = "replace") -> dict:
         """Copy staging__<table> into <table>. Requires a human approval token."""
         table = _check_table(table)

@@ -61,6 +61,7 @@ class RunView:
     approval_request: dict | None = None
     approval: dict | None = None
     load: dict | None = None
+    staging_discarded: bool = False  # a rejected run removed its staged rows
     cost: dict = field(default_factory=lambda: {"usd": 0.0, "tokens": 0, "calls": 0,
                                                 "tool_calls": 0, "by_agent": {}})
     budget: dict = field(default_factory=dict)
@@ -236,6 +237,8 @@ def build_view(events: list[dict]) -> RunView:
             verb = "Approved" if e["approved"] else "Rejected"
             add("you", f"{verb} by {e['by']}", "good" if e["approved"] else "bad",
                 detail=e.get("note", ""))
+        elif k == "staging_discarded":
+            v.staging_discarded = True
         elif k == "load_finished":
             v.load = e
             add("orchestrator", f"Loaded {_n(e['rows'])} rows into {e['table']}", "good")
@@ -367,7 +370,9 @@ def hero(v: RunView) -> dict[str, str]:
         by = (v.approval or {}).get("by") or "you"
         return {"tone": "stopped", "pill": f"Rejected by {by}",
                 "headline": f"Rejected. Nothing was written to {table}.",
-                "sub": "The staged rows were not loaded and the database is unchanged."}
+                "sub": ("The staged rows were discarded and the database is unchanged."
+                        if v.staging_discarded else
+                        "The staged rows were not loaded and the database is unchanged.")}
     if v.status == "budget_exceeded":
         return {"tone": "stopped", "pill": "Stopped at the budget",
                 "headline": "Stopped at the spending limit. Nothing was written.",

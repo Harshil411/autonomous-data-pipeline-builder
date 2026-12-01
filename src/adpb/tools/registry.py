@@ -26,6 +26,7 @@ ROLE_TOOLS: dict[str, frozenset[str]] = {
         "git.git_diff_staged",
         "sandbox.run_stage",
         "warehouse.stage_table", "warehouse.write_quarantine", "warehouse.promote",
+        "warehouse.discard_staging",
         "warehouse.preview", "warehouse.describe",
         "memory.remember_fix", "memory.remember_pipeline", "memory.remember_schema",
         "memory.search_pipelines",

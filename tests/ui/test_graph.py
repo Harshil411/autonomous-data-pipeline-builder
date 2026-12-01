@@ -357,6 +357,10 @@ def test_a_rejection_does_not_claim_the_staged_rows_were_deleted(recorded):
     assert "discard" not in hero(v)["sub"].lower()
     assert "discard" not in render_graph(v).lower()
     assert "unchanged" in hero(v)["sub"]
+    # a run whose log records the removal may say so
+    events.insert(-1, {**events[-1], "kind": "staging_discarded", "table": "customer_orders"})
+    v = build_view(events)
+    assert "discarded" in hero(v)["sub"] and "discarded" in render_graph(v)
 
 
 def test_the_finished_headline_says_where_replay_and_rebuild_are(recorded):

@@ -215,3 +215,31 @@ def test_a_run_with_nothing_set_aside_does_not_offer_an_empty_list(tmp_path):
     assert set_aside_rows(tmp_path) == []          # no run state at all
     (tmp_path / "state.json").write_text('{"datasets": {"a": {"quarantine": null}}}')
     assert set_aside_rows(tmp_path) == []
+
+
+def test_the_result_and_the_pipeline_can_be_downloaded(home, paused_run):
+    """A visitor sees ten rows; they must be able to take all of them, and the pipeline
+    that produced them, away."""
+    import io
+    import zipfile
+
+    import pandas as pd
+
+    from app.components import pipeline_zip, result_csv
+
+    root = paused_run.ws.root
+    table = pd.read_csv(io.BytesIO(result_csv(root)))
+    assert len(table) == paused_run.state()["staging"]["rows"] == 4
+    names = zipfile.ZipFile(io.BytesIO(pipeline_zip(root))).namelist()
+    assert "plan.json" in names and any(n.startswith("stages/") for n in names)
+    assert not any(n.startswith(".git") for n in names)
+
+    at = AppTest.from_file(str(PAGES / "build.py"), default_timeout=30)
+    at.session_state["run_id"] = paused_run.ws.run_id
+    at.run()
+    labels = [d.label for d in at.get("download_button")]
+    assert "Download all 4 staged rows (CSV)" in labels
+    paused_run.decide(approved=True, by="Booth visitor")
+    at.run()
+    labels = [d.label for d in at.get("download_button")]
+    assert "Download the table (CSV)" in labels and "Download the pipeline (zip)" in labels
