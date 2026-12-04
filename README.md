@@ -1,20 +1,72 @@
+<div align="center">
+
 # Autonomous Data Pipeline Builder
+
+**Plain-English data request in. Tested, versioned data pipeline out. Nothing loads until you approve.**
+
+[![Live demo](https://img.shields.io/badge/Live_demo-open_the_app-2ea44f?style=for-the-badge&logo=streamlit&logoColor=white)](https://pipeline-builder.westus2.cloudapp.azure.com)
+[![Video: shop orders](https://img.shields.io/badge/Video-shop_orders-FF0000?style=for-the-badge&logo=youtube&logoColor=white)](https://youtu.be/MUxbjquKBYA)
+[![Video: student grades](https://img.shields.io/badge/Video-student_grades-FF0000?style=for-the-badge&logo=youtube&logoColor=white)](https://youtu.be/ZUsHFmTFIsY)
+
+![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
+![Claude](https://img.shields.io/badge/Claude-agents-D97757?logo=anthropic&logoColor=white)
+![LangGraph](https://img.shields.io/badge/LangGraph-orchestrator-1C3C3C?logo=langchain&logoColor=white)
+![MCP](https://img.shields.io/badge/MCP-tools-000000?logo=modelcontextprotocol&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker-sandbox-2496ED?logo=docker&logoColor=white)
+![Streamlit](https://img.shields.io/badge/Streamlit-app-FF4B4B?logo=streamlit&logoColor=white)
+<br>
+![DuckDB](https://img.shields.io/badge/DuckDB-SQL_stages-FFF000?logo=duckdb&logoColor=black)
+![SQLite](https://img.shields.io/badge/SQLite-warehouse-003B57?logo=sqlite&logoColor=white)
+![ChromaDB](https://img.shields.io/badge/ChromaDB-memory-FF6446)
+![Pydantic](https://img.shields.io/badge/Pydantic-contracts-E92063?logo=pydantic&logoColor=white)
+![uv](https://img.shields.io/badge/uv-package_manager-DE5FE9?logo=uv&logoColor=white)
+![Ruff](https://img.shields.io/badge/code_style-ruff-D7FF64?logo=ruff&logoColor=black)
+![pytest](https://img.shields.io/badge/tested_with-pytest-0A9EDC?logo=pytest&logoColor=white)
+
+**ADS 5984 *Agentic AI in Practice*, Virginia Tech**<br>
+Harshil Agrawal · Siddharth Pal · Vasu Patel
+
+[What it does](#what-it-does) ·
+[Quick start](#quick-start) ·
+[The app](#the-app) ·
+[Commands](#commands) ·
+[Architecture](#architecture) ·
+[Testing](#testing) ·
+[Traceability](#requirements-traceability)
+
+</div>
+
+---
 
 A multi-agent system that turns a plain-English data request ("load these CSVs, clean them,
 join them and write the result to the database") into a **tested, versioned data pipeline**,
 and loads the result only after a person approves it.
 
-ADS 5984 *Agentic AI in Practice*, Virginia Tech. Team: Harshil Agrawal, Siddharth Pal,
-Vasu Patel.
-
-**Live demo:** https://pipeline-builder.westus2.cloudapp.azure.com (open to anyone, under a
-small daily spending cap; [how it is hosted](deploy/README.md)).
-
-**Walkthrough videos** (90 seconds each, narrated, 4K):
-[shop orders](https://youtu.be/MUxbjquKBYA) and
-[student grades](https://youtu.be/ZUsHFmTFIsY).
+> [!TIP]
+> **Try it without installing anything:** the
+> [live demo](https://pipeline-builder.westus2.cloudapp.azure.com) is open to anyone, under a
+> small daily spending cap ([how it is hosted](deploy/README.md)). Two narrated walkthrough
+> videos (90 seconds each, 4K) show it end to end:
+> [shop orders](https://youtu.be/MUxbjquKBYA) and
+> [student grades](https://youtu.be/ZUsHFmTFIsY).
 
 ## What it does
+
+```mermaid
+flowchart LR
+    R([Your request<br>+ sources]) --> P[Planner<br>splits into stages]
+    P --> T[Tester<br>writes tests first]
+    T --> C[Stage Coder<br>writes the code]
+    C --> S{{Docker sandbox<br>runs it}}
+    S -- fails --> D[Debugger<br>fixes code, never tests]
+    D --> S
+    S -- passes --> V[Validator<br>quality checks]
+    V -- "fails: back to its stage" --> C
+    V -- passes --> G[(Staging table)]
+    G --> A{You approve?}
+    A -- yes --> W[(Database)]
+```
+
 
 1. You describe the data you need and point at the sources (CSV, JSON, SQLite or an API).
 2. The **Planner** splits the job into stages, each with an explicit output schema.
@@ -58,10 +110,14 @@ uv run streamlit run app/Home.py
 uv run adpb run benchmarks/requests/shop_join.yaml     # builds, then asks before loading
 ```
 
-On macOS with Colima, keep the project inside your home folder: Colima only shares the home
-folder with its VM, so the sandbox could not see files elsewhere.
+> [!IMPORTANT]
+> On macOS with Colima, keep the project inside your home folder: Colima only shares the home
+> folder with its VM, so the sandbox could not see files elsewhere.
 
 ### Expected `.env` keys
+
+<details>
+<summary>Show all keys</summary>
 
 | key | needed | purpose |
 |---|---|---|
@@ -74,6 +130,8 @@ folder with its VM, so the sandbox could not see files elsewhere.
 | `ADPB_APPROVAL_SECRET` | no | HMAC secret for approval tokens (generated if unset) |
 | `ADPB_API_ALLOWED_HOSTS` | for API sources | hosts the API ingester may contact |
 | `ADPB_SANDBOX` | no | `docker` (default). `local` is for tests only and has no isolation |
+
+</details>
 
 ## The app
 
@@ -161,6 +219,9 @@ then print `docs/uml/uml.html` to PDF (17 x 11 inches).
 
 ### Repository layout
 
+<details>
+<summary>Show the folder tree</summary>
+
 ```
 src/adpb/
   contracts.py          typed hand-offs between agents (Pydantic)
@@ -188,11 +249,16 @@ benchmarks/             8 benchmark requests + a course-grades example, fixture 
 tests/                  unit / integration / e2e / ui
 ```
 
+</details>
+
 ## Testing
 
 The project was built test-first: every module's tests were written and seen failing before
 the code (one exception, the five agent classes, is noted in the history). The full suite runs
 **offline with no API key** using a scripted model.
+
+> [!NOTE]
+> Only `-m live` calls the real model and spends money; it is skipped by default.
 
 ```bash
 uv run pytest                      # everything except live model calls (~1-2 min)
@@ -209,6 +275,11 @@ uv run pytest -m live              # calls the real model (costs money)
 | ui | the view model, the live graph (including runs that stop early and very long names), the headline; both looks (same colour names, WCAG contrast, no hard-coded colours); example requests shown as bullets but sent unchanged; Streamlit pages via `AppTest`, including a real approval click that loads the warehouse |
 
 ## Requirements traceability
+
+All 26 requirements, each with the code that meets it and the test that proves it.
+
+<details>
+<summary>Show the table</summary>
 
 | # | requirement | where | evidence |
 |---|---|---|---|
@@ -238,6 +309,8 @@ uv run pytest -m live              # calls the real model (costs money)
 | 25 | run report | `observability/report.py` | `test_happy_path_pauses_for_approval_then_loads` |
 | 26 | benchmark suite | `benchmark.py`, `benchmarks/suite.yaml` | `test_benchmark_measures_success_retries_time_and_cost` |
 
+</details>
+
 ## Design choices, briefly
 
 * **Bounded multi-agent, not autonomous.** Agents decide *how* to write and fix code;
@@ -253,6 +326,9 @@ uv run pytest -m live              # calls the real model (costs money)
   production; the approval token is bound to the fingerprint of the exact staged rows.
 
 ## Known limits
+
+> [!WARNING]
+> These are known gaps, not bugs.
 
 * PostgreSQL is accepted by the design but only SQLite is implemented in the warehouse server.
 * Datasets are expected to fit in memory (the requirements put multi-GB data out of scope).
