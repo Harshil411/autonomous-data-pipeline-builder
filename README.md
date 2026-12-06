@@ -27,6 +27,7 @@
 Harshil Agrawal · Siddharth Pal · Vasu Patel
 
 [What it does](#what-it-does) ·
+[Ways to try it](#ways-to-try-it) ·
 [Quick start](#quick-start) ·
 [The app](#the-app) ·
 [Commands](#commands) ·
@@ -83,6 +84,17 @@ flowchart LR
 The **Orchestrator** that drives all of this is plain code (a LangGraph state machine). It
 owns order, retries, budgets and escalation, and it is the only component that can write to
 the final database. Agents get judgment; code keeps control.
+
+## Ways to try it
+
+Pick the row that matches how far you want to go. Only the last one needs an API key.
+
+| you want to | you need | how |
+|---|---|---|
+| see it working | a browser | open the [live demo](https://pipeline-builder.westus2.cloudapp.azure.com) and pick an example; builds there share a small daily budget, and Past runs stays open after it is used |
+| watch a full run | nothing | the two [walkthrough videos](https://youtu.be/MUxbjquKBYA) above, 90 seconds each |
+| check the code works | Python 3.12 and [uv](https://docs.astral.sh/uv/) | `uv sync`, then `uv run pytest`: the whole suite runs offline with a scripted model, so it needs no API key and costs nothing (the container tests skip themselves if Docker is not running) |
+| build pipelines on your own machine | the above, plus Docker and a Claude API key | follow the Quick start below; one build costs roughly $0.05 to $0.20 |
 
 ## Quick start
 
